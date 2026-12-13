@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Minus, Square, X, User, ChevronDown, Plus, Shield, GitBranch, ExternalLink } from 'lucide-react';
+import { Minus, Square, X, User, ChevronDown, Plus } from 'lucide-react';
 import { Account } from '../../shared/types';
 
 interface TitleBarProps {
@@ -32,26 +32,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   return (
     <div className="h-11 bg-nova-black/95 backdrop-blur-md border-b border-nova-border flex items-center justify-between px-4 select-none titlebar-drag z-50 relative">
-      {/* Brand & Logo (NovaCode style) */}
-      <div className="flex items-center gap-2.5">
-        <div className="w-5 h-5 rounded-md border border-white/20 flex items-center justify-center bg-white/5">
-          <div className="w-2.5 h-2.5 border-t border-l border-white rotate-45" />
-        </div>
-        <span className="font-bold text-xs tracking-tight text-white flex items-center gap-1.5">
-          Drag<span className="text-neutral-400 font-normal">Launcher</span>
+      <div className="flex items-center gap-2">
+        <img src="./icon.png" alt="" className="w-6 h-6" />
+        <span className="font-bold text-sm tracking-tight text-white">
+          Drag<span className="font-normal text-cyan-300">Launcher</span>
         </span>
-
-        {/* GitHub Updates Link */}
-        <button
-          onClick={() => window.api.app.openExternal('https://github.com/Daigren/DragLauncher/releases')}
-          className="ml-2 flex items-center gap-1.5 border border-white/10 hover:border-cyan-500/40 hover:text-cyan-400 bg-nova-900/80 px-2.5 py-0.5 rounded-full text-[11px] text-neutral-400 transition titlebar-nodrag group"
-          title="Открыть страницу обновлений на GitHub"
-        >
-          <GitBranch size={11} className="text-neutral-500 group-hover:text-cyan-400 transition" />
-          <span>v1.0.0</span>
-          <span className="text-[10px] text-neutral-600 group-hover:text-cyan-500/70 transition">Обновления</span>
-          <ExternalLink size={10} className="text-neutral-600 group-hover:text-cyan-400 opacity-60 group-hover:opacity-100 transition" />
-        </button>
       </div>
 
       {/* Account Switcher - Minimalist Pill */}

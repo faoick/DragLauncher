@@ -3,6 +3,7 @@ import path from 'path';
 import { createHash } from 'node:crypto';
 import { ContentType, loaderNames } from '../shared/types';
 import { instanceManager } from './instanceManager';
+import { userAgent } from '../shared/buildInfo';
 
 export interface ModrinthSearchResult {
   project_id: string;
@@ -58,7 +59,7 @@ export class ModrinthService {
 
     try {
       const resp = await fetch(`${this.baseUrl}/search?${params.toString()}`, {
-        headers: { 'User-Agent': 'DragLauncher/1.0.0 (contact@draglauncher.org)' },
+        headers: { 'User-Agent': userAgent },
       });
       if (!resp.ok) return [];
       const data = (await resp.json()) as any;
@@ -94,7 +95,7 @@ export class ModrinthService {
     if (type === 'mod') params.set('loaders', JSON.stringify([loader]));
     const versionsUrl = `${this.baseUrl}/project/${encodeURIComponent(projectId)}/version?${params}`;
     const resp = await fetch(versionsUrl, {
-      headers: { 'User-Agent': 'DragLauncher/1.0.0' },
+      headers: { 'User-Agent': userAgent },
     });
     if (!resp.ok) throw new Error('Не удалось получить версии проекта');
 

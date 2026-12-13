@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import { appVersion, releasesUrl } from '../shared/buildInfo';
 import {
   Account,
   Instance,
@@ -98,6 +99,8 @@ export const api = {
     selectFolder: (): Promise<string | null> => ipcRenderer.invoke('settings:selectFolder'),
   },
   app: {
+    version: appVersion,
+    openReleases: (): Promise<void> => ipcRenderer.invoke('app:openExternal', releasesUrl),
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('app:openExternal', url),
   },
   window: {

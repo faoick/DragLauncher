@@ -12,6 +12,7 @@ import { skinAgentManager } from './skinAgent';
 import { instanceManager } from './instanceManager';
 import { prepareProfile } from './loaderInstaller';
 import { checkVersionId } from './loaderVersions';
+import { appVersion } from '../shared/buildInfo';
 
 export function launchOptions(
   instance: Instance, account: Account, profile: ResolvedVersion, javaPath: string
@@ -34,7 +35,7 @@ export function launchOptions(
     maxMemory: instance.maxMemory || settings.defaultMaxMemory || 4096,
     extraJVMArgs: extra,
     launcherName: 'DragLauncher',
-    launcherBrand: '1.0.0',
+    launcherBrand: appVersion,
     extraExecOption: { shell: false },
   };
 }

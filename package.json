@@ -1,7 +1,8 @@
 {
   "name": "draglauncher",
-  "version": "1.0.0",
-  "description": "Minecraft launcher with Prism functionality and TLauncher account/skin system",
+  "version": "1.0.1",
+  "description": "Minecraft launcher for Windows with isolated instances, mod loaders and Modrinth",
+  "homepage": "https://github.com/faoick/DragLauncher",
   "main": "dist/main/index.js",
   "scripts": {
     "dev": "vite",

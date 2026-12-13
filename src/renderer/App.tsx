@@ -251,7 +251,7 @@ export const App: React.FC = () => {
           {/* Bottom Controls */}
           <div className="pt-2 border-t border-nova-border space-y-1">
             <button
-              onClick={() => window.api.app.openExternal('https://github.com/Daigren/DragLauncher/releases')}
+              onClick={() => window.api.app.openReleases()}
               className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs text-neutral-400 hover:text-cyan-400 hover:bg-white/5 transition duration-150 group"
               title="Проверить обновления на GitHub"
             >
@@ -260,7 +260,7 @@ export const App: React.FC = () => {
                 <span>Обновления</span>
               </div>
               <div className="flex items-center gap-1">
-                <span className="text-[10px] font-mono text-neutral-500 group-hover:text-cyan-500/80">v1.0.0</span>
+                <span className="text-[10px] font-mono text-neutral-400 group-hover:text-cyan-400">v{window.api.app.version}</span>
                 <ExternalLink size={10} className="text-neutral-600 group-hover:text-cyan-400 transition" />
               </div>
             </button>
