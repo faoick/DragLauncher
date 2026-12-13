@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { shell } from 'electron';
 
 export interface JavaInstallation {
@@ -16,7 +16,7 @@ export class JavaDetector {
 
     // 1. PATH java
     try {
-      const whereOutput = execSync('where java', { encoding: 'utf8' });
+      const whereOutput = execFileSync('where.exe', ['java'], { encoding: 'utf8', windowsHide: true, stdio: 'pipe' });
       for (const line of whereOutput.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed && fs.existsSync(trimmed)) {
@@ -77,12 +77,15 @@ export class JavaDetector {
 
   public inspectJava(binPath: string): JavaInstallation | null {
     try {
-      const out = execSync(`"${binPath}" -version 2>&1`, { encoding: 'utf8' });
+      const result = spawnSync(binPath, ['-version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
+      if (result.status !== 0) return null;
+      const out = result.stderr + result.stdout;
       // Example output:
       // openjdk version "21.0.2" 2024-01-16
       // java version "1.8.0_361"
       const match = out.match(/(?:java|openjdk) version "([^"]+)"/i);
-      const versionString = match ? match[1] : 'Unknown';
+      if (!match) return null;
+      const versionString = match[1];
 
       let majorVersion = 0;
       if (versionString.startsWith('1.')) {
@@ -110,7 +113,8 @@ export class JavaDetector {
     const minor = parts[1] || 0;
     const patch = parts[2] || 0;
 
-    // Modern snapshots or calendar versioning like 26.3
+    // Calendar releases starting with Minecraft 26.1
+    if (/^\d{2}\./.test(mcVersion) && major >= 26) return 25;
     if (major >= 20) return 21;
     // MC 1.20.5+ requires Java 21+
     if (minor > 20 || (minor === 20 && patch >= 5)) return 21;
@@ -122,7 +126,8 @@ export class JavaDetector {
 
   public checkJavaCompatibility(
     mcVersion: string,
-    customJavaPath?: string
+    customJavaPath?: string,
+    requiredMajor = this.getRequiredJavaVersion(mcVersion)
   ): {
     valid: boolean;
     requiredMajor: number;
@@ -130,11 +135,10 @@ export class JavaDetector {
     installedVersions: JavaInstallation[];
     reason?: 'missing' | 'too_old' | 'not_found';
   } {
-    const requiredMajor = this.getRequiredJavaVersion(mcVersion);
     const installed = this.detectJavaInstallations();
 
     if (customJavaPath && customJavaPath !== 'java') {
-      const inspected = this.inspectJava(customJavaPath);
+      const inspected = this.inspectJava(customJavaPath.replace(/^["']|["']$/g, ''));
       if (!inspected) {
         return {
           valid: false,
@@ -169,7 +173,8 @@ export class JavaDetector {
       };
     }
 
-    const compatible = installed.find((j) => j.majorVersion >= requiredMajor);
+    const compatible = installed.find((j) => j.majorVersion === requiredMajor)
+      || installed.find((j) => j.majorVersion >= requiredMajor);
     if (!compatible) {
       return {
         valid: false,
@@ -191,7 +196,7 @@ export class JavaDetector {
     majorVersion: number,
     onProgress: (pct: number) => void
   ): Promise<string> {
-    const targetMajor = [8, 17, 21].includes(majorVersion) ? majorVersion : 21;
+    const targetMajor = [8, 17, 21, 25].includes(majorVersion) ? majorVersion : 21;
     const url = `https://api.adoptium.net/v3/installer/latest/${targetMajor}/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk`;
     const tempDir = process.env.TEMP || process.env.TMP || 'C:\\Windows\\Temp';
     const msiPath = path.join(tempDir, `Temurin_Java_${targetMajor}_Installer.msi`);

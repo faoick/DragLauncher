@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { ContentType } from '../shared/types';
+import { createHash } from 'node:crypto';
+import { ContentType, loaderNames } from '../shared/types';
 import { instanceManager } from './instanceManager';
 
 export interface ModrinthSearchResult {
@@ -14,6 +15,12 @@ export interface ModrinthSearchResult {
   versions: string[];
 }
 
+interface ProjectVersion {
+  game_versions: string[];
+  loaders: string[];
+  files: { primary: boolean; filename: string; url: string; hashes: { sha512: string } }[];
+}
+
 export class ModrinthService {
   private baseUrl = 'https://api.modrinth.com/v2';
 
@@ -23,6 +30,7 @@ export class ModrinthService {
     mcVersion?: string,
     loader?: string
   ): Promise<ModrinthSearchResult[]> {
+    if (type === 'mod' && loader === 'vanilla') return [];
     // Map ContentType to Modrinth project_type facet
     let modrinthProjectType = 'mod';
     if (type === 'resourcepack') {
@@ -73,36 +81,37 @@ export class ModrinthService {
   public async installContent(
     instanceId: string,
     projectId: string,
-    type: ContentType = 'mod',
-    mcVersion?: string,
-    loader?: string
+    type: ContentType = 'mod'
   ): Promise<boolean> {
     const inst = instanceManager.getInstance(instanceId);
     if (!inst) throw new Error('Инстанс не найден');
+    const { minecraftVersion: mc, loaderType: loader } = inst;
+    if (type === 'mod' && loader === 'vanilla') {
+      throw new Error('Для модов нужен инстанс с загрузчиком.');
+    }
 
-    const versionsUrl = `${this.baseUrl}/project/${projectId}/version`;
+    const params = new URLSearchParams({ game_versions: JSON.stringify([mc]) });
+    if (type === 'mod') params.set('loaders', JSON.stringify([loader]));
+    const versionsUrl = `${this.baseUrl}/project/${encodeURIComponent(projectId)}/version?${params}`;
     const resp = await fetch(versionsUrl, {
       headers: { 'User-Agent': 'DragLauncher/1.0.0' },
     });
     if (!resp.ok) throw new Error('Не удалось получить версии проекта');
 
-    const versions = (await resp.json()) as any[];
-
-    // Find compatible version
-    const compatible = versions.find((v) => {
-      const verMatch = !mcVersion || v.game_versions.includes(mcVersion);
-      if (type === 'mod') {
-        const loaderMatch = !loader || loader === 'vanilla' || v.loaders.includes(loader);
-        return verMatch && loaderMatch;
-      }
-      return verMatch;
-    }) || versions[0];
-
-    if (!compatible || !compatible.files || compatible.files.length === 0) {
-      throw new Error('Не найдено подходящей версии для выбранной версии Minecraft');
+    const versions = await resp.json() as ProjectVersion[];
+    const compatible = versions.find(v =>
+      v.game_versions.includes(mc) && (type !== 'mod' || v.loaders.includes(loader)) && v.files.length
+    );
+    if (!compatible) {
+      const target = type === 'mod' ? ` и ${loaderNames[loader]}` : '';
+      throw new Error(`У проекта нет файла для Minecraft ${mc}${target}.`);
     }
 
-    const primaryFile = compatible.files.find((f: any) => f.primary) || compatible.files[0];
+    const primaryFile = compatible.files.find(f => f.primary) || compatible.files[0];
+    const { filename } = primaryFile;
+    if (/[\\/:]/.test(filename) || !(type === 'mod' ? /\.jar$/i : /\.zip$/i).test(filename)) {
+      throw new Error('Некорректное имя или формат файла Modrinth.');
+    }
 
     // Determine target subfolder based on content type
     let subfolder = 'mods';
@@ -119,8 +128,11 @@ export class ModrinthService {
     const fileResp = await fetch(primaryFile.url);
     if (!fileResp.ok) throw new Error('Ошибка загрузки файла');
 
-    const buffer = await fileResp.arrayBuffer();
-    fs.writeFileSync(destPath, Buffer.from(buffer));
+    const buffer = Buffer.from(await fileResp.arrayBuffer());
+    if (createHash('sha512').update(buffer).digest('hex') !== primaryFile.hashes.sha512) {
+      throw new Error('Файл повреждён. Повторите загрузку.');
+    }
+    fs.writeFileSync(destPath, buffer);
     return true;
   }
 }

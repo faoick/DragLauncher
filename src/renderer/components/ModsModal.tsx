@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Package,
@@ -12,7 +12,7 @@ import {
   Palette,
   SunMedium,
 } from 'lucide-react';
-import { Instance, ContentItem, ContentType } from '../../shared/types';
+import { Instance, ContentItem, ContentType, loaderNames } from '../../shared/types';
 
 interface ModsModalProps {
   isOpen: boolean;
@@ -34,24 +34,32 @@ export const ModsModal: React.FC<ModsModalProps> = ({
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
+  const [notice, setNotice] = useState('');
+  const generation = useRef(0);
+  const vanillaMods = contentType === 'mod' && instance.loaderType === 'vanilla';
 
   const loadInstalledItems = (type: ContentType) => {
-    window.api.content.list(instance.id, type).then(setItems);
+    const request = generation.current;
+    window.api.content.list(instance.id, type).then(list => {
+      if (request === generation.current) setItems(list);
+    });
   };
 
   useEffect(() => {
     if (isOpen) {
+      setItems([]);
+      setIsSearching(false);
+      setNotice('');
+      if (vanillaMods) setViewTab('installed');
       loadInstalledItems(contentType);
       setSearchResults([]);
       setSearchQuery('');
     }
+    return () => { generation.current++; };
   }, [isOpen, instance.id, contentType]);
 
   const handleContentTypeChange = (type: ContentType) => {
     setContentType(type);
-    loadInstalledItems(type);
-    setSearchResults([]);
-    setSearchQuery('');
   };
 
   const handleToggle = async (fileName: string) => {
@@ -70,6 +78,8 @@ export const ModsModal: React.FC<ModsModalProps> = ({
 
   const handleSearchModrinth = async (e: React.FormEvent) => {
     e.preventDefault();
+    const request = generation.current;
+    setNotice('');
     setIsSearching(true);
     try {
       const results = await window.api.content.search(
@@ -78,27 +88,26 @@ export const ModsModal: React.FC<ModsModalProps> = ({
         instance.minecraftVersion,
         instance.loaderType
       );
+      if (request !== generation.current) return;
       setSearchResults(results);
+      if (!results.length) setNotice('Нет результатов. Проверьте запрос и подключение к Modrinth.');
     } catch (err) {
-      console.error(err);
+      if (request === generation.current) setNotice('Не удалось подключиться к Modrinth.');
     } finally {
-      setIsSearching(false);
+      if (request === generation.current) setIsSearching(false);
     }
   };
 
   const handleInstall = async (projectId: string) => {
+    const request = generation.current;
     setInstallingIds((prev) => new Set(prev).add(projectId));
     try {
-      await window.api.content.install(
-        instance.id,
-        projectId,
-        contentType,
-        instance.minecraftVersion,
-        instance.loaderType
-      );
+      await window.api.content.install(instance.id, projectId, contentType);
+      if (request !== generation.current) return;
+      setNotice('Файл установлен. Изменения вступят в силу при следующем запуске игры.');
       loadInstalledItems(contentType);
     } catch (err: any) {
-      alert(`Ошибка загрузки: ${err.message}`);
+      if (request === generation.current) setNotice(err.message.replace(/^Error invoking remote method .*?: Error: /, ''));
     } finally {
       setInstallingIds((prev) => {
         const next = new Set(prev);
@@ -186,7 +195,9 @@ export const ModsModal: React.FC<ModsModalProps> = ({
             </button>
           </div>
 
-          <span className="text-[11px] font-mono text-neutral-500">{getSubfolderPath()}</span>
+          <span className="text-[11px] font-mono text-neutral-400">
+            {instance.minecraftVersion} · {loaderNames[instance.loaderType]} {instance.loaderVersion}
+          </span>
         </div>
 
         {/* View Sub-Tabs (Installed vs Modrinth) */}
@@ -201,7 +212,7 @@ export const ModsModal: React.FC<ModsModalProps> = ({
           >
             Установленные ({items.length})
           </button>
-          <button
+          {!vanillaMods && <button
             onClick={() => setViewTab('modrinth')}
             className={`pb-2.5 border-b-2 transition duration-150 ${
               viewTab === 'modrinth'
@@ -210,16 +221,21 @@ export const ModsModal: React.FC<ModsModalProps> = ({
             }`}
           >
             Каталог Modrinth ({getTypeLabel()})
-          </button>
+          </button>}
         </div>
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-5">
-          {viewTab === 'installed' ? (
+          {vanillaMods && (
+            <p className="mb-4 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 text-xs text-amber-200">
+              Vanilla не загружает моды. Создайте инстанс с Fabric, Forge, NeoForge или Quilt.
+            </p>
+          )}
+          {viewTab === 'installed' || vanillaMods ? (
             <div className="space-y-2">
               <div className="flex justify-between items-center mb-3">
                 <span className="text-xs text-neutral-400">
-                  Всего файлов: <span className="font-mono text-white">{items.length}</span>
+                  <span className="font-mono">{getSubfolderPath()}</span>
                 </span>
                 <button
                   onClick={handleOpenFolder}
@@ -267,9 +283,9 @@ export const ModsModal: React.FC<ModsModalProps> = ({
                 </div>
               ))}
 
-              {items.length === 0 && (
+              {items.length === 0 && !vanillaMods && (
                 <div className="text-center py-12 text-xs text-neutral-500">
-                  В этом инстансе пока нет установленных {getTypeLabel().toLowerCase()}.
+                  Здесь пока нет файлов.
                   <div className="mt-2 text-neutral-600">
                     Перейдите во вкладку «Каталог Modrinth» выше для поиска и скачивания в 1 клик.
                   </div>
@@ -298,6 +314,10 @@ export const ModsModal: React.FC<ModsModalProps> = ({
                 </button>
               </form>
 
+              {notice && <p role="status" className="text-xs text-cyan-200">{notice}</p>}
+              {contentType === 'mod' && (
+                <p className="text-[11px] text-neutral-400">Установите обязательные зависимости модов отдельно.</p>
+              )}
               <div className="space-y-2">
                 {searchResults.map((item) => (
                   <div

@@ -13,7 +13,7 @@ import {
   GitBranch,
   ExternalLink,
 } from 'lucide-react';
-import { Account, Instance, LaunchProgress } from '../shared/types';
+import { Account, Instance, LaunchProgress, loaderNames } from '../shared/types';
 import { TitleBar } from './components/TitleBar';
 import { InstanceCard } from './components/InstanceCard';
 import { AccountsModal } from './components/AccountsModal';
@@ -53,7 +53,8 @@ export const App: React.FC = () => {
   // Launch & logs state
   const [launchProgress, setLaunchProgress] = useState<LaunchProgress | null>(null);
   const [runningInstances, setRunningInstances] = useState<Set<string>>(new Set());
-  const [logs, setLogs] = useState<string[]>([]);
+  const [logs, setLogs] = useState<Record<string, string[]>>({});
+  const [preparingId, setPreparingId] = useState<string | null>(null);
   const [errorToast, setErrorToast] = useState<string | null>(null);
 
   // Load initial data
@@ -67,9 +68,7 @@ export const App: React.FC = () => {
   const refreshInstances = async () => {
     const list = await window.api.instances.list();
     setInstances(list);
-    if (list.length > 0 && !selectedInstanceId) {
-      setSelectedInstanceId(list[0].id);
-    }
+    setSelectedInstanceId(id => list.some(i => i.id === id) ? id : list[0]?.id ?? null);
   };
 
   useEffect(() => {
@@ -77,10 +76,16 @@ export const App: React.FC = () => {
     refreshInstances();
 
     const unsubProgress = window.api.launcher.onProgress((progress) => {
-      setLaunchProgress(progress);
+      setLaunchProgress(current =>
+        (progress.state === 'error' || progress.state === 'stopped')
+          ? current?.instanceId === progress.instanceId ? null : current
+          : progress
+      );
+      if (progress.state === 'error') setErrorToast(progress.step);
       if (progress.state === 'running') {
         setRunningInstances((prev) => new Set(prev).add(progress.instanceId));
       } else if (progress.state === 'stopped' || progress.state === 'error') {
+        refreshInstances();
         setRunningInstances((prev) => {
           const next = new Set(prev);
           next.delete(progress.instanceId);
@@ -89,8 +94,8 @@ export const App: React.FC = () => {
       }
     });
 
-    const unsubLog = window.api.launcher.onLog(({ line }) => {
-      setLogs((prev) => [...prev.slice(-1000), line]);
+    const unsubLog = window.api.launcher.onLog(({ instanceId, line }) => {
+      setLogs(prev => ({ ...prev, [instanceId]: [...(prev[instanceId] || []).slice(-999), line] }));
     });
 
     return () => {
@@ -100,18 +105,22 @@ export const App: React.FC = () => {
   }, []);
 
   const handleLaunch = async (instanceId: string) => {
+    if (preparingId || runningInstances.has(instanceId)) return;
+    setSelectedInstanceId(instanceId);
     if (!activeAccount) {
       setErrorToast('Пожалуйста, выберите или добавьте профиль (TLauncher, Ely.by или Offline)');
       setIsAccountsOpen(true);
       return;
     }
 
+    setPreparingId(instanceId);
     const inst = instances.find((i) => i.id === instanceId);
     if (inst) {
       // Check Java compatibility before launching
       try {
         const javaCheck = await window.api.meta.checkJava(inst.minecraftVersion, inst.javaPath);
         if (!javaCheck.valid) {
+          setPreparingId(null);
           setJavaModalData({
             isOpen: true,
             requiredMajor: javaCheck.requiredMajor,
@@ -129,8 +138,11 @@ export const App: React.FC = () => {
     try {
       setErrorToast(null);
       await window.api.launcher.launch(instanceId);
+      await refreshInstances();
     } catch (err: any) {
-      setErrorToast(err.message || 'Ошибка запуска игры');
+      setErrorToast(err.message?.replace(/^Error invoking remote method .*?: Error: /, '') || 'Ошибка запуска игры');
+    } finally {
+      setPreparingId(null);
     }
   };
 
@@ -187,7 +199,7 @@ export const App: React.FC = () => {
                 <div className="flex items-center gap-1.5 mt-1 text-[11px] font-mono text-cyan-400">
                   <span>MC {selectedInstance.minecraftVersion}</span>
                   <span className="text-neutral-600">•</span>
-                  <span className="text-neutral-400 capitalize">{selectedInstance.loaderType}</span>
+                  <span className="text-neutral-400 capitalize">{loaderNames[selectedInstance.loaderType]}</span>
                 </div>
               </div>
             )}
@@ -195,15 +207,15 @@ export const App: React.FC = () => {
             {/* Launch button */}
             <button
               onClick={() => selectedInstanceId && handleLaunch(selectedInstanceId)}
-              disabled={!selectedInstanceId || isSelectedRunning}
+              disabled={!selectedInstance || isSelectedRunning || !!preparingId}
               className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition duration-150 ${
-                !selectedInstanceId || isSelectedRunning
+                !selectedInstance || isSelectedRunning || preparingId
                   ? 'border border-neutral-900 text-neutral-600 cursor-not-allowed bg-transparent'
                   : 'bg-white text-black hover:bg-neutral-200 shadow-sm'
               }`}
             >
               <Play size={13} fill="currentColor" />
-              {isSelectedRunning ? 'Игра запущена' : 'Запустить'}
+              {isSelectedRunning ? 'Игра запущена' : preparingId === selectedInstanceId ? 'Подготовка…' : 'Запустить'}
             </button>
 
             {/* Content: Mods, Shaders, Resourcepacks */}
@@ -279,20 +291,15 @@ export const App: React.FC = () => {
                 />
               </div>
 
-              {/* Minimalist Filter pill button */}
-              <button
-                onClick={() => {
-                  const loaders = ['all', 'fabric', 'forge', 'vanilla'];
-                  const nextIdx = (loaders.indexOf(filterLoader) + 1) % loaders.length;
-                  setFilterLoader(loaders[nextIdx]);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-nova-border bg-nova-900 text-xs text-neutral-300 hover:border-neutral-600 transition"
-              >
-                <SlidersHorizontal size={12} strokeWidth={1.5} />
-                <span className="font-mono text-[11px]">
-                  {filterLoader === 'all' ? '= фильтры' : filterLoader}
-                </span>
-              </button>
+              <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-nova-border bg-nova-900 text-xs text-neutral-300 hover:border-neutral-600 transition">
+                <SlidersHorizontal size={12} />
+                <select aria-label="Фильтр по загрузчику" value={filterLoader}
+                  onChange={e => setFilterLoader(e.target.value)}
+                  className="bg-nova-900 outline-none cursor-pointer">
+                  <option value="all">Все загрузчики</option>
+                  {Object.entries(loaderNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>
             </div>
 
             <div className="text-xs text-neutral-500 font-mono">
@@ -306,7 +313,7 @@ export const App: React.FC = () => {
               <div className="mb-4 p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <AlertCircle size={14} />
-                  <span>{errorToast}</span>
+                  <span className="break-all select-text">{errorToast}</span>
                 </div>
                 <button onClick={() => setErrorToast(null)} className="text-rose-400 hover:text-white text-xs">
                   ✕
@@ -322,6 +329,8 @@ export const App: React.FC = () => {
                     instance={inst}
                     isSelected={selectedInstanceId === inst.id}
                     isRunning={runningInstances.has(inst.id)}
+                    preparing={preparingId === inst.id}
+                    launchDisabled={!!preparingId}
                     onSelect={() => setSelectedInstanceId(inst.id)}
                     onLaunch={() => handleLaunch(inst.id)}
                     onOpenFolder={() => window.api.instances.openFolder(inst.id)}
@@ -384,11 +393,17 @@ export const App: React.FC = () => {
         onRefresh={refreshAccounts}
       />
 
-      <CreateInstanceModal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        onCreated={refreshInstances}
-      />
+      {isCreateOpen && (
+        <CreateInstanceModal
+          onClose={() => setIsCreateOpen(false)}
+          onCreated={id => {
+            setFilterLoader('all');
+            setSearchQuery('');
+            setSelectedInstanceId(id);
+            refreshInstances();
+          }}
+        />
+      )}
 
       {selectedInstance && (
         <ModsModal
@@ -401,8 +416,8 @@ export const App: React.FC = () => {
       <LogsModal
         isOpen={isLogsOpen}
         onClose={() => setIsLogsOpen(false)}
-        logs={logs}
-        onClear={() => setLogs([])}
+        logs={selectedInstanceId ? logs[selectedInstanceId] || [] : []}
+        onClear={() => selectedInstanceId && setLogs(prev => ({ ...prev, [selectedInstanceId]: [] }))}
         instanceName={selectedInstance?.name}
         isRunning={isSelectedRunning}
         onKillInstance={() => selectedInstance && handleKill(selectedInstance.id)}

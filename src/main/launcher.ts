@@ -1,18 +1,55 @@
 import fs from 'fs';
 import path from 'path';
-import { spawn, ChildProcess } from 'child_process';
-import { app, BrowserWindow } from 'electron';
-import { Instance, Account, LaunchProgress } from '../shared/types';
+import type { ChildProcess } from 'child_process';
+import type { BrowserWindow } from 'electron';
+import { launch, LaunchOption, MinecraftFolder, ResolvedVersion, Version } from '@xmcl/core';
+import { InstallJarTask } from '@xmcl/installer';
+import { Instance, Account, LaunchProgress, loaderNames } from '../shared/types';
 import { mojangService } from './mojang';
 import { configManager } from './config';
 import { javaDetector } from './javaDetector';
 import { skinAgentManager } from './skinAgent';
+import { instanceManager } from './instanceManager';
+import { prepareProfile } from './loaderInstaller';
+import { checkVersionId } from './loaderVersions';
+
+export function launchOptions(
+  instance: Instance, account: Account, profile: ResolvedVersion, javaPath: string
+): LaunchOption {
+  const settings = configManager.getSettings();
+  const extra = (instance.jvmArgs || settings.defaultJvmArgs || '').trim().split(/\s+/).filter(Boolean);
+  const agent = skinAgentManager.getJvmAgentArg(account);
+  if (agent) extra.push(agent);
+  return {
+    version: profile,
+    javaPath,
+    resourcePath: profile.minecraftDirectory,
+    gamePath: path.join(instance.path, '.minecraft'),
+    nativeRoot: path.join(instance.path, 'natives'),
+    gameProfile: { name: account.username, id: account.uuid.replace(/-/g, '') },
+    accessToken: account.accessToken || '0',
+    userType: account.type === 'microsoft' ? undefined : 'mojang',
+    features: { auth: { clientid: '0', auth_xuid: '0' } },
+    minMemory: instance.minMemory || settings.defaultMinMemory || 1024,
+    maxMemory: instance.maxMemory || settings.defaultMaxMemory || 4096,
+    extraJVMArgs: extra,
+    launcherName: 'DragLauncher',
+    launcherBrand: '1.0.0',
+    extraExecOption: { shell: false },
+  };
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof AggregateError && error.errors.length) return errorMessage(error.errors[0]);
+  return error instanceof Error ? error.message || error.name : String(error);
+}
 
 export class MinecraftLauncher {
   private activeProcesses: Map<string, ChildProcess> = new Map();
+  private preparing?: string;
 
-  private getCommonDir(): string {
-    return configManager.getCommonDir();
+  public isBusy(id: string): boolean {
+    return this.preparing === id || this.activeProcesses.has(id);
   }
 
   private sendProgress(win: BrowserWindow | null, progress: LaunchProgress): void {
@@ -28,101 +65,56 @@ export class MinecraftLauncher {
   }
 
   public async launch(instance: Instance, account: Account, win: BrowserWindow | null): Promise<void> {
-    if (this.activeProcesses.has(instance.id)) {
-      throw new Error('Данный инстанс уже запущен!');
+    if (this.isBusy(instance.id)) throw new Error('Этот инстанс уже запускается или запущен.');
+    // Different instances share the same libraries and Forge processor outputs.
+    if (this.preparing) throw new Error('Дождитесь окончания подготовки другого инстанса.');
+    this.preparing = instance.id;
+    try {
+      await this.start(instance, account, win);
+    } catch (error) {
+      const message = `${loaderNames[instance.loaderType] || instance.loaderType} · Minecraft ${instance.minecraftVersion} — ${errorMessage(error)}`;
+      this.sendLog(win, instance.id, `[DragLauncher] Ошибка запуска: ${message}`);
+      this.sendProgress(win, { instanceId: instance.id, state: 'error', step: message, current: 0, total: 100 });
+      throw new Error(message);
+    } finally {
+      this.preparing = undefined;
     }
+  }
 
-    const commonDir = this.getCommonDir();
-    const versionsDir = path.join(commonDir, 'versions');
-    const librariesDir = path.join(commonDir, 'libraries');
-    const assetsDir = path.join(commonDir, 'assets');
-    const nativesDir = path.join(instance.path, 'natives');
+  private async start(instance: Instance, account: Account, win: BrowserWindow | null): Promise<void> {
+    const commonDir = configManager.getCommonDir();
+    const folder = new MinecraftFolder(commonDir);
+    const assetsDir = folder.assets;
+    const mc = instance.minecraftVersion;
+    const progress = (step: string, current: number, state: LaunchProgress['state'] = 'downloading') =>
+      this.sendProgress(win, { instanceId: instance.id, state, step, current, total: 100 });
+    const log = (line: string) => this.sendLog(win, instance.id, `[DragLauncher] ${line}`);
 
-    fs.mkdirSync(versionsDir, { recursive: true });
-    fs.mkdirSync(librariesDir, { recursive: true });
-    fs.mkdirSync(assetsDir, { recursive: true });
-    fs.mkdirSync(path.join(nativesDir, 'jna'), { recursive: true });
-    fs.mkdirSync(path.join(nativesDir, 'lwjgl'), { recursive: true });
-    fs.mkdirSync(path.join(nativesDir, 'netty'), { recursive: true });
-
-    this.sendProgress(win, {
-      instanceId: instance.id,
-      state: 'preparing',
-      step: 'Подготовка к запуску...',
-      current: 5,
-      total: 100,
-    });
-
-    // 1. Get version manifest
+    progress('Проверка версии Minecraft и Java…', 5, 'preparing');
+    checkVersionId(mc);
     const versions = await mojangService.getVersions();
-    const versionMeta = versions.find((v) => v.id === instance.minecraftVersion);
-    if (!versionMeta) {
-      throw new Error(`Версия Minecraft ${instance.minecraftVersion} не найдена в манифесте Mojang`);
+    const meta = versions.find(v => v.id === mc);
+    if (!meta) throw new Error(`Версия ${mc} не найдена в манифесте Mojang`);
+    await mojangService.getVersionPackage(meta.url, folder.getVersionJson(mc));
+    const base = await Version.parse(folder, mc);
+    const javaCheck = javaDetector.checkJavaCompatibility(mc,
+      instance.javaPath || configManager.getSettings().defaultJavaPath, base.javaVersion.majorVersion);
+    if (!javaCheck.valid || !javaCheck.foundJava) {
+      throw new Error(`Требуется Java ${javaCheck.requiredMajor}. Проверьте путь к Java в настройках.`);
     }
+    const javaExecutable = javaCheck.foundJava.path;
+    log(`Java ${javaCheck.foundJava.versionString} · ${javaExecutable}`);
 
-    const versionJsonPath = path.join(versionsDir, instance.minecraftVersion, `${instance.minecraftVersion}.json`);
-    const versionData = await mojangService.getVersionPackage(versionMeta.url, versionJsonPath);
+    progress(`Проверка клиента Minecraft ${mc}…`, 15);
+    if (!base.downloads.client) throw new Error('В манифесте Mojang нет клиентского JAR.');
+    await new InstallJarTask(base, folder, {}).startAndWait();
 
-    // 2. Download client JAR
-    const clientJarPath = path.join(versionsDir, instance.minecraftVersion, `${instance.minecraftVersion}.jar`);
-    if (!fs.existsSync(clientJarPath)) {
-      this.sendProgress(win, {
-        instanceId: instance.id,
-        state: 'downloading',
-        step: `Загрузка клиента Minecraft ${instance.minecraftVersion}...`,
-        current: 15,
-        total: 100,
-      });
-
-      const clientDownload = versionData.downloads?.client;
-      if (clientDownload?.url) {
-        const resp = await fetch(clientDownload.url);
-        if (!resp.ok) throw new Error('Не удалось скачать minecraft.jar');
-        const buffer = await resp.arrayBuffer();
-        fs.mkdirSync(path.dirname(clientJarPath), { recursive: true });
-        fs.writeFileSync(clientJarPath, Buffer.from(buffer));
-      }
+    progress(`Подготовка ${loaderNames[instance.loaderType]} и библиотек…`, 30);
+    const { profile, loaderVersion } = await prepareProfile(instance, base, javaExecutable, log);
+    if (loaderVersion && !instance.loaderVersion) {
+      instanceManager.updateInstance(instance.id, { loaderVersion });
     }
-
-    // 3. Download libraries & collect classpath
-    const classpath: string[] = [];
-    const rawLibraries = versionData.libraries || [];
-
-    this.sendProgress(win, {
-      instanceId: instance.id,
-      state: 'downloading',
-      step: 'Загрузка библиотек...',
-      current: 30,
-      total: 100,
-    });
-
-    for (let i = 0; i < rawLibraries.length; i++) {
-      const lib = rawLibraries[i];
-      if (!this.isLibraryAllowed(lib)) continue;
-
-      const artifact = lib.downloads?.artifact;
-      if (artifact?.url && artifact?.path) {
-        const libDest = path.join(librariesDir, artifact.path);
-        if (!fs.existsSync(libDest)) {
-          try {
-            const resp = await fetch(artifact.url);
-            if (resp.ok) {
-              const buf = await resp.arrayBuffer();
-              fs.mkdirSync(path.dirname(libDest), { recursive: true });
-              fs.writeFileSync(libDest, Buffer.from(buf));
-            }
-          } catch (e) {
-            console.warn(`Failed to download library ${artifact.path}`, e);
-          }
-        }
-        if (fs.existsSync(libDest)) {
-          classpath.push(libDest);
-        }
-      }
-    }
-
-    // Add client JAR to classpath
-    classpath.push(clientJarPath);
+    log(`Профиль ${profile.id} · ${profile.mainClass}`);
 
     // 4. Download Asset Index & Asset Objects
     this.sendProgress(win, {
@@ -133,7 +125,7 @@ export class MinecraftLauncher {
       total: 100,
     });
 
-    const assetIndexInfo = versionData.assetIndex;
+    const assetIndexInfo = profile.assetIndex;
     if (assetIndexInfo) {
       const indexFilePath = path.join(assetsDir, 'indexes', `${assetIndexInfo.id}.json`);
       if (!fs.existsSync(indexFilePath)) {
@@ -155,7 +147,7 @@ export class MinecraftLauncher {
           const indexJson = JSON.parse(fs.readFileSync(indexFilePath, 'utf8'));
           const objects = indexJson.objects || {};
           await this.downloadAssetObjects(objects, assetsDir, (done, total) => {
-            const pct = 50 + Math.round((done / total) * 35);
+            const pct = total ? 50 + Math.round((done / total) * 35) : 85;
             this.sendProgress(win, {
               instanceId: instance.id,
               state: 'downloading',
@@ -170,200 +162,48 @@ export class MinecraftLauncher {
       }
     }
 
-    // 5. Ensure skin agent
-    await skinAgentManager.ensureAgent();
-
-    // 6. Resolve Java Path
-    let rawJavaPath = instance.javaPath || configManager.getSettings().defaultJavaPath;
-    if (!rawJavaPath || rawJavaPath === 'java') {
-      const rec = javaDetector.getRecommendedJava(instance.minecraftVersion);
-      if (rec) {
-        rawJavaPath = rec.path;
-      } else {
-        rawJavaPath = 'java';
-      }
+    if (account.type === 'tlauncher' || account.type === 'elyby') {
+      await skinAgentManager.ensureAgent();
     }
-
-    // Strip any accidental wrapping quotes
-    const javaExecutable = rawJavaPath.replace(/^["']|["']$/g, '');
-
-    // Check Java compatibility
-    const javaCheck = javaDetector.checkJavaCompatibility(instance.minecraftVersion, javaExecutable);
-    if (!javaCheck.valid) {
-      if (javaCheck.reason === 'too_old') {
-        throw new Error(
-          `Для Minecraft ${instance.minecraftVersion} требуется Java ${javaCheck.requiredMajor} (64-bit), а у вас обнаружена более старая Java. Пожалуйста, обновите Java.`
-        );
-      }
-      throw new Error(
-        `Java ${javaCheck.requiredMajor} не обнаружена на компьютере. Установите Java ${javaCheck.requiredMajor} для запуска Minecraft ${instance.minecraftVersion}.`
-      );
+    for (const dir of ['java', 'jna', 'lwjgl', 'netty']) {
+      fs.mkdirSync(path.join(instance.path, 'natives', dir), { recursive: true });
     }
-
-    // 7. Assemble JVM & Game arguments
-    const minMem = instance.minMemory || configManager.getSettings().defaultMinMemory || 1024;
-    const maxMem = instance.maxMemory || configManager.getSettings().defaultMaxMemory || 4096;
-    const mcDir = path.join(instance.path, '.minecraft');
-
-    const replacements: Record<string, string> = {
-      '${auth_player_name}': account.username,
-      '${version_name}': instance.name,
-      '${game_directory}': mcDir,
-      '${assets_root}': assetsDir,
-      '${assets_index_name}': versionData.assets || versionData.assetIndex?.id || 'legacy',
-      '${auth_uuid}': account.uuid.replace(/-/g, ''),
-      '${auth_access_token}': account.accessToken || '0',
-      '${clientid}': '0',
-      '${auth_xuid}': '0',
-      '${user_type}': account.type === 'microsoft' ? 'msa' : 'mojang',
-      '${version_type}': 'release',
-      '${user_properties}': '{}',
-      '${launcher_name}': 'DragLauncher',
-      '${launcher_version}': '1.0.0',
-      '${natives_directory}': nativesDir,
-      '${classpath}': classpath.join(';'),
-    };
-
-    const jvmArgs: string[] = [
-      `-Xms${minMem}M`,
-      `-Xmx${maxMem}M`,
-      '-Xss1M',
-      '-XX:StackShadowPages=32',
-      '-XX:+UnlockExperimentalVMOptions',
-      '-XX:+UseG1GC',
-      '--enable-native-access=ALL-UNNAMED',
-      '--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED',
-      `-Djava.library.path=${nativesDir}`,
-      `-Djna.tmpdir=${path.join(nativesDir, 'jna')}`,
-      `-Dorg.lwjgl.system.SharedLibraryExtractPath=${path.join(nativesDir, 'lwjgl')}`,
-      `-Dio.netty.native.workdir=${path.join(nativesDir, 'netty')}`,
-      `-Dminecraft.launcher.brand=DragLauncher`,
-      `-Dminecraft.launcher.version=1.0.0`,
-      '-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump',
-    ];
-
-    // Add extra user-configured JVM args
-    const extraJvm = (instance.jvmArgs || configManager.getSettings().defaultJvmArgs || '').trim();
-    if (extraJvm) {
-      jvmArgs.push(...extraJvm.split(/\s+/).filter(Boolean));
-    }
-
-    // TLauncher / Ely.by Skin Agent injection
-    const agentArg = skinAgentManager.getJvmAgentArg(account);
-    if (agentArg) {
-      jvmArgs.push(agentArg);
-      this.sendLog(win, instance.id, `[DragLauncher] Внедрён скин-агент: ${agentArg}`);
-    }
-
-    // Add classpath & mainClass
-    jvmArgs.push('-cp', classpath.join(';'));
-    jvmArgs.push(versionData.mainClass || 'net.minecraft.client.main.Main');
-
-    // Assemble Game arguments
-    const gameArgs: string[] = [];
-
-    if (versionData.arguments && versionData.arguments.game) {
-      for (const arg of versionData.arguments.game) {
-        if (typeof arg === 'string') {
-          let val = arg;
-          for (const [k, v] of Object.entries(replacements)) {
-            val = val.replaceAll(k, v);
-          }
-          gameArgs.push(val);
-        }
-      }
-    } else if (versionData.minecraftArguments) {
-      let legacy = versionData.minecraftArguments as string;
-      for (const [k, v] of Object.entries(replacements)) {
-        legacy = legacy.replaceAll(k, v);
-      }
-      gameArgs.push(...legacy.split(/\s+/).filter(Boolean));
-    }
-
-    const fullArgs = [...jvmArgs, ...gameArgs];
-
-    this.sendProgress(win, {
-      instanceId: instance.id,
-      state: 'launching',
-      step: 'Запуск процесса Java...',
-      current: 95,
-      total: 100,
-    });
-
-    this.sendLog(win, instance.id, `[DragLauncher] Запуск Minecraft ${instance.minecraftVersion}`);
-    this.sendLog(win, instance.id, `[DragLauncher] Аккаунт: ${account.username} (${account.type}) [UUID: ${account.uuid}]`);
-    this.sendLog(win, instance.id, `[DragLauncher] Java: ${javaExecutable}`);
-
+    progress(`Запуск ${profile.id}…`, 95, 'launching');
     const startTime = Date.now();
-    // Use shell: false to avoid Windows cmd.exe 8191-character command line limit
-    const proc = spawn(javaExecutable, fullArgs, {
-      cwd: mcDir,
-      shell: false,
-      windowsHide: false,
-    });
-
+    const proc = await launch(launchOptions(instance, account, profile, javaExecutable));
     this.activeProcesses.set(instance.id, proc);
+    proc.once('spawn', () => progress(`Запущено · ${profile.id}`, 100, 'running'));
+    proc.stdout?.on('data', data => this.sendLog(win, instance.id, data.toString()));
+    proc.stderr?.on('data', data => this.sendLog(win, instance.id, data.toString()));
 
-    this.sendProgress(win, {
-      instanceId: instance.id,
-      state: 'running',
-      step: 'Игра запущена',
-      current: 100,
-      total: 100,
+    proc.once('error', err => {
+      this.activeProcesses.delete(instance.id);
+      log(`Ошибка процесса: ${err.message}`);
+      progress(`Ошибка запуска: ${err.message}`, 0, 'error');
     });
-
-    proc.stdout.on('data', (data) => {
-      const text = data.toString();
-      this.sendLog(win, instance.id, text);
-    });
-
-    proc.stderr.on('data', (data) => {
-      const text = data.toString();
-      this.sendLog(win, instance.id, text);
-    });
-
-    proc.on('close', (code) => {
+    proc.once('close', code => {
+      if (this.activeProcesses.get(instance.id) !== proc) return;
+      this.activeProcesses.delete(instance.id);
       const elapsedSec = Math.round((Date.now() - startTime) / 1000);
-      this.activeProcesses.delete(instance.id);
-
-      this.sendLog(win, instance.id, `[DragLauncher] Игра закрыта с кодом ${code}. Время сессии: ${elapsedSec} сек.`);
-      this.sendProgress(win, {
-        instanceId: instance.id,
-        state: 'stopped',
-        step: 'Остановлено',
-        current: 0,
-        total: 100,
-      });
-
-      // Update total play time
-      const current = instance.totalPlayTime || 0;
-      instance.lastPlayed = Date.now();
-      instance.totalPlayTime = current + elapsedSec;
-      const configPath = path.join(instance.path, 'instance.json');
-      if (fs.existsSync(configPath)) {
-        fs.writeFileSync(configPath, JSON.stringify(instance, null, 2), 'utf8');
+      log(`Игра закрыта с кодом ${code}. Время сессии: ${elapsedSec} сек.`);
+      try {
+        instanceManager.updateInstance(instance.id, {
+          lastPlayed: Date.now(),
+          totalPlayTime: (instance.totalPlayTime || 0) + elapsedSec,
+        });
+      } catch (error) {
+        log(`Не удалось сохранить время игры: ${errorMessage(error)}`);
       }
-    });
-
-    proc.on('error', (err) => {
-      this.activeProcesses.delete(instance.id);
-      this.sendLog(win, instance.id, `[CRASH] Ошибка процесса: ${err.message}`);
-      this.sendProgress(win, {
-        instanceId: instance.id,
-        state: 'error',
-        step: `Ошибка запуска: ${err.message}`,
-        current: 0,
-        total: 100,
-      });
+      if (code !== 0 && !proc.killed) {
+        progress(`Игра завершилась с кодом ${code}. Откройте лог консоли.`, 0, 'error');
+      } else {
+        progress('Остановлено', 0, 'stopped');
+      }
     });
   }
 
   public killInstance(instanceId: string): void {
-    const proc = this.activeProcesses.get(instanceId);
-    if (proc) {
-      proc.kill();
-      this.activeProcesses.delete(instanceId);
-    }
+    this.activeProcesses.get(instanceId)?.kill();
   }
 
   /**
@@ -425,27 +265,6 @@ export class MinecraftLauncher {
 
     const pool = Array.from({ length: concurrency }, () => worker());
     await Promise.all(pool);
-  }
-
-  private isLibraryAllowed(lib: any): boolean {
-    return this.isRuleAllowed(lib.rules);
-  }
-
-  private isRuleAllowed(rules?: any[]): boolean {
-    if (!rules || rules.length === 0) return true;
-    let allowed = false;
-    for (const rule of rules) {
-      if (rule.action === 'allow') {
-        if (!rule.os || rule.os.name === 'windows') {
-          allowed = true;
-        }
-      } else if (rule.action === 'disallow') {
-        if (!rule.os || rule.os.name === 'windows') {
-          allowed = false;
-        }
-      }
-    }
-    return allowed;
   }
 }
 

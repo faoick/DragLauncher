@@ -10,9 +10,10 @@
     "build": "npm run build:vite && npm run build:electron",
     "start": "electron dist/main/index.js",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder --win",
-    "dist:portable": "electron-builder --win portable",
-    "dist:dir": "electron-builder --win dir"
+    "dist": "npm run build && electron-builder --win",
+    "dist:portable": "npm run build && electron-builder --win portable",
+    "dist:dir": "electron-builder --win dir",
+    "test": "npm run build:electron && node --test tests/*.test.cjs"
   },
   "keywords": [
     "minecraft",
@@ -24,6 +25,8 @@
   "author": "DragLauncher Team",
   "license": "GPL-3.0",
   "dependencies": {
+    "@xmcl/core": "2.15.1",
+    "@xmcl/installer": "6.1.2",
     "clsx": "^2.1.1",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
@@ -76,6 +79,15 @@
       "installerIcon": "public/icon.ico",
       "uninstallerIcon": "public/icon.ico",
       "installerHeaderIcon": "public/icon.ico"
+    }
+  },
+  "overrides": {
+    "@xmcl/installer": {
+      "undici": "7.30.5",
+      "@xmcl/file-transfer": {
+        "undici": "7.30.5"
+      },
+      "css-what": "8.1.0"
     }
   }
 }

@@ -5,7 +5,7 @@ import { accountManager } from './accountManager';
 import { instanceManager } from './instanceManager';
 import { mojangService } from './mojang';
 import { javaDetector } from './javaDetector';
-import { fabricService } from './fabric';
+import { getLoaderVersions } from './loaderVersions';
 import { modrinthService } from './modrinth';
 import { minecraftLauncher } from './launcher';
 
@@ -84,7 +84,10 @@ function setupIpcHandlers() {
   ipcMain.handle('instances:list', () => instanceManager.listInstances());
   ipcMain.handle('instances:create', (_e, options) => instanceManager.createInstance(options));
   ipcMain.handle('instances:update', (_e, id, partial) => instanceManager.updateInstance(id, partial));
-  ipcMain.handle('instances:delete', (_e, id) => instanceManager.deleteInstance(id));
+  ipcMain.handle('instances:delete', (_e, id) => {
+    if (minecraftLauncher.isBusy(id)) throw new Error('Сначала закройте игру.');
+    instanceManager.deleteInstance(id);
+  });
   ipcMain.handle('instances:openFolder', (_e, id) => instanceManager.openInstanceFolder(id));
   ipcMain.handle('instances:listMods', (_e, id) => instanceManager.listInstanceMods(id));
   ipcMain.handle('instances:toggleMod', (_e, id, file) => instanceManager.toggleMod(id, file));
@@ -109,8 +112,8 @@ function setupIpcHandlers() {
   ipcMain.handle('content:search', (_e, q, type, mc, l) =>
     modrinthService.searchContent(q, type, mc, l)
   );
-  ipcMain.handle('content:install', (_e, instId, pId, type, mc, l) =>
-    modrinthService.installContent(instId, pId, type, mc, l)
+  ipcMain.handle('content:install', (_e, instId, pId, type) =>
+    modrinthService.installContent(instId, pId, type)
   );
 
   // Launcher
@@ -126,9 +129,9 @@ function setupIpcHandlers() {
   // Meta & Java
   ipcMain.handle('meta:getMinecraftVersions', () => mojangService.getVersions());
   ipcMain.handle('meta:detectJava', () => javaDetector.detectJavaInstallations());
-  ipcMain.handle('meta:getFabricLoaders', (_e, mcVer) => fabricService.getLoaderVersions(mcVer));
+  ipcMain.handle('meta:getLoaderVersions', (_e, type, mcVer) => getLoaderVersions(type, mcVer));
   ipcMain.handle('meta:checkJava', (_e, mcVer, customJava) =>
-    javaDetector.checkJavaCompatibility(mcVer, customJava)
+    javaDetector.checkJavaCompatibility(mcVer, customJava || configManager.getSettings().defaultJavaPath)
   );
   ipcMain.handle('meta:downloadJavaInstaller', async (_e, major: number) => {
     return javaDetector.downloadAndRunJavaInstaller(major, (pct) => {

@@ -14,6 +14,15 @@ export interface Account {
 
 export type ModLoaderType = 'vanilla' | 'fabric' | 'forge' | 'quilt' | 'neoforge';
 
+export interface LoaderVersion {
+  version: string;
+  stable: boolean;
+}
+
+export const loaderNames: Record<ModLoaderType, string> = {
+  vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt',
+};
+
 export interface Instance {
   id: string;
   name: string;

@@ -7,6 +7,8 @@ import {
   AppSettings,
   MinecraftVersionMeta,
   LaunchProgress,
+  LoaderVersion,
+  ModLoaderType,
 } from '../shared/types';
 
 export const api = {
@@ -49,14 +51,8 @@ export const api = {
       mcVersion?: string,
       loader?: string
     ): Promise<any[]> => ipcRenderer.invoke('content:search', query, type, mcVersion, loader),
-    install: (
-      instanceId: string,
-      projectId: string,
-      type: ContentType,
-      mcVersion?: string,
-      loader?: string
-    ): Promise<boolean> =>
-      ipcRenderer.invoke('content:install', instanceId, projectId, type, mcVersion, loader),
+    install: (instanceId: string, projectId: string, type: ContentType): Promise<boolean> =>
+      ipcRenderer.invoke('content:install', instanceId, projectId, type),
   },
   launcher: {
     launch: (instanceId: string): Promise<void> => ipcRenderer.invoke('launcher:launch', instanceId),
@@ -76,8 +72,8 @@ export const api = {
     getMinecraftVersions: (): Promise<MinecraftVersionMeta[]> =>
       ipcRenderer.invoke('meta:getMinecraftVersions'),
     detectJava: (): Promise<any[]> => ipcRenderer.invoke('meta:detectJava'),
-    getFabricLoaders: (mcVersion: string): Promise<any[]> =>
-      ipcRenderer.invoke('meta:getFabricLoaders', mcVersion),
+    getLoaderVersions: (type: ModLoaderType, mcVersion: string): Promise<LoaderVersion[]> =>
+      ipcRenderer.invoke('meta:getLoaderVersions', type, mcVersion),
     checkJava: (mcVersion: string, customJava?: string): Promise<any> =>
       ipcRenderer.invoke('meta:checkJava', mcVersion, customJava),
     downloadJavaInstaller: (major: number): Promise<string> =>
@@ -92,13 +88,8 @@ export const api = {
   mods: {
     search: (query: string, mcVersion?: string, loader?: string): Promise<any[]> =>
       ipcRenderer.invoke('content:search', query, 'mod', mcVersion, loader),
-    install: (
-      instanceId: string,
-      projectId: string,
-      mcVersion: string,
-      loader?: string
-    ): Promise<boolean> =>
-      ipcRenderer.invoke('content:install', instanceId, projectId, 'mod', mcVersion, loader),
+    install: (instanceId: string, projectId: string): Promise<boolean> =>
+      ipcRenderer.invoke('content:install', instanceId, projectId, 'mod'),
   },
   settings: {
     get: (): Promise<AppSettings> => ipcRenderer.invoke('settings:get'),
