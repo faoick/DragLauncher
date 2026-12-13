@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="312" viewBox="0 0 1280 312" role="img" aria-labelledby="title description">
+  <title id="title">DragLauncher</title>
+  <desc id="description">Лаунчер Minecraft для Windows. Дом в горах под бирюзовым ночным небом.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#081222"/>
+      <stop offset=".58" stop-color="#0e4459"/>
+      <stop offset="1" stop-color="#269593"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#080f18"/>
+      <stop offset=".32" stop-color="#080f18" stop-opacity=".96"/>
+      <stop offset=".7" stop-color="#080f18" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#52ffff" stop-opacity=".53"/>
+      <stop offset="1" stop-color="#38c9ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lamp">
+      <stop stop-color="#ffab51" stop-opacity=".62"/>
+      <stop offset="1" stop-color="#e87927" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="stars" width="319" height="154" patternUnits="userSpaceOnUse">
+      <path fill="#cefaff" d="M75 26h3v3h-3zM129 112h3v3h-3zM247 76h2v2h-2zM12 142h2v2h-2zM215 36h2v2h-2zM174 8h2v2h-2zM34 79h2v2h-2z"/>
+      <path fill="#75bbce" d="M4 13h2v2H4zM196 87h3v3h-3zM95 60h2v2h-2zM297 109h2v2h-2zM60 129h2v2h-2zM270 25h3v3h-3zM175 52h2v2h-2z"/>
+    </pattern>
+    <g id="tree">
+      <path d="M-5 0v-17h-25v-12h9v-9h7v-8h-9v-10h8v-9h6v-11h5v-12h8v12h5v11h6v9h8v10h-9v8h7v9h9v12H5V0z"/>
+      <path d="M-30-29h9v-9h7v4h-3v10h-13zM-23-56h8v-9h6v5h-2v9h-12zM-9-76h5v-12h8v7h-5v12h-8z" fill="#70f3ee" opacity=".31"/>
+    </g>
+    <path id="spark" d="M-7 0h5v-5h4v5h5v3H2v5h-4V3h-5z" fill="#beffff"/>
+    <clipPath id="frame"><rect width="1280" height="312" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#sky)" d="M0 0h1280v312H0z"/>
+    <circle cx="941" cy="106" r="205" fill="url(#aura)"/>
+    <path fill="url(#stars)" opacity=".8" d="M0 0h1280v210H0z"/>
+    <use xlink:href="#spark" x="713" y="58"/>
+    <use xlink:href="#spark" x="1187" y="85"/>
+    <use xlink:href="#spark" x="1045" y="32"/>
+    <path fill="#c6fffa" d="M915 56h60v60h-60z"/>
+    <path fill="#80e9ee" d="M915 98h15v-8h13v13h10v13h-38zM959 65h10v10h-10z"/>
+    <path fill="#b9fffc" opacity=".26" d="M871 109h45v-8h16v8h25v7h-86zM959 129h56v-8h42v8h28v6H959zM688 118h44v-7h53v7h15v6H688z"/>
+    <path fill="#1e7481" d="M396 248h171v-26h66v-19h46v-30h51v-16h52v15h51v23h71v-18h43v-15h42v-11h39v-10h38v20h98v-14h54v-35h62v200H396z"/>
+    <path fill="#135067" d="M495 236h138v-11h92v-16h32v-20h23v-13h26v-21h28v-18h36v14h24v21h27v19h20v15h45v19h51v-30h74v-21h169v140H495z"/>
+    <path fill="#3ba5a9" d="M780 176h26v-21h28v-18h36v14h24v21h27v10h-30v-12h-24v-10h-20v9h-22v12h-19v6h-26z"/>
+    <path fill="#6ad9d6" d="M806 155h28v-18h36v14h24v7h-43v-5h-10v10h-35z"/>
+    <path fill="#0b3047" d="M480 196h118v-23h62v18h37v13h22v16h47v16h40v19h67v22h130v-25h72v-37h62v-18h62v-34h81v149H480z"/>
+    <g fill="#0a2c3b">
+      <use xlink:href="#tree" transform="translate(690 210) scale(.8)"/>
+      <use xlink:href="#tree" transform="translate(744 241) scale(.52)"/>
+      <use xlink:href="#tree" transform="translate(904 277) scale(.71)"/>
+      <use xlink:href="#tree" transform="translate(933 276) scale(.46)"/>
+      <use xlink:href="#tree" transform="translate(986 251) scale(.96)"/>
+      <use xlink:href="#tree" transform="translate(1191 198) scale(1.11)"/>
+    </g>
+    <path fill="#091622" d="M726 312v-8h102v-13h92v-21h34v-17h38v-14h66v-16h104v-21h72v-13h46v123z"/>
+    <path fill="#36c8c0" d="M828 291h92v-21h34v-17h38v-14h66v-16h104v-21h72v-13h46v9h-36v12h-72v22h-104v16h-66v14h-38v17h-34v20H828z"/>
+    <path fill="#125264" d="M920 299v-20h44v-17h38v-14h66v-16h38v15h-17v13h-66v12h-36v9h-11v8h-30v10zM1172 210h72v-12h36v13h-20v10h-88z"/>
+    <g fill="#0a1a28">
+      <use xlink:href="#tree" transform="translate(1026 241) scale(1.38)"/>
+      <use xlink:href="#tree" transform="translate(1237 202) scale(1.87)"/>
+    </g>
+    <path fill="#102d3e" d="M1065 172h91v51h-91zM1130 132h13v30h-13z"/>
+    <path fill="#17465a" d="M1065 172h48v51h-48z"/>
+    <path fill="#081727" d="M1053 178v-10h10v-10h10v-10h10v-10h44v10h12v10h12v10h14v10z"/>
+    <path fill="#68e9e3" d="M1053 168h10v-10h10v-10h10v-10h44v7h-37v10h-10v10h-10v10h-17z"/>
+    <path fill="#a2e5ed" opacity=".4" d="M1132 119h9v9h-9zM1140 104h11v11h-11zM1150 92h7v7h-7z"/>
+    <circle cx="1087" cy="196" r="50" fill="url(#lamp)"/>
+    <path fill="#ffd077" d="M1078 187h8v8h-8zM1089 187h8v8h-8zM1078 198h8v8h-8zM1089 198h8v8h-8zM1130 190h11v33h-11z"/>
+    <path fill="#ffe6aa" d="M1089 198h8v8h-8zM1130 190h11v6h-11z"/>
+    <path fill="#070e18" d="M0 249h530v-14h73v20h59v15h42v22h54v12h82v8H0zM1152 312v-30h52v-25h46v-22h30v77z"/>
+    <use xlink:href="#tree" transform="translate(1194 291) scale(.87)" fill="#07101b"/>
+    <use xlink:href="#tree" transform="translate(1261 245) scale(1.26)" fill="#07101b"/>
+    <path fill="url(#shade)" d="M0 0h1280v312H0z"/>
+    <g font-family="Segoe UI, Arial, sans-serif">
+      <text x="66" y="93" fill="#77e9ec" font-family="Consolas, monospace" font-size="17" font-weight="bold" letter-spacing="3.5">MINECRAFT  /  JAVA EDITION</text>
+      <text x="61" y="183" fill="#f3fbff" font-size="87" font-weight="700" letter-spacing="-4">Drag<tspan fill="#44e5f3">Launcher</tspan></text>
+      <text x="67" y="237" fill="#bfd2df" font-size="27">Ваши сборки Minecraft для Windows</text>
+    </g>
+  </g>
+</svg>

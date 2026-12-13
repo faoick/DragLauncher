@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="370" height="56" viewBox="0 0 370 56" role="img" aria-label="Скачать для Windows x64">
+  <rect x=".5" y=".5" width="369" height="55" rx="12" fill="#42e4ef" stroke="#1dbfc9"/>
+  <g fill="none" stroke="#071924" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M37 17v15m-6-6 6 6 6-6M27 33v5h20v-5"/>
+  </g>
+  <text x="64" y="35" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="bold" fill="#071924">Скачать для Windows</text>
+  <rect x="294" y="14" width="54" height="28" rx="6" fill="#06222b"/>
+  <text x="321" y="34" text-anchor="middle" font-family="Consolas, monospace" font-size="16" font-weight="bold" fill="#87f8ff">x64</text>
+</svg>
